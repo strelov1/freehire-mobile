@@ -48,7 +48,10 @@ export type Job = {
   company_slug?: string;
   location?: string | null;
   description?: string | null; // raw HTML
+  /** Empty on the public API since the original link moved to the Data plan;
+   *  `apply_url` is the way out to the posting. */
   url?: string;
+  apply_url?: string;
   source?: string;
   source_type?: string; // "ats" | "aggregator" | "company" | "social"
   collections?: string[]; // editorial and register-backed company tags

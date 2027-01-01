@@ -26,7 +26,7 @@ export function JobActions({ job }: { job: Job }) {
   // "Auto-apply" is only true once the list has said there is no attempt.
   const button = attempts.data ? offered : null;
   const unchecked = !!offered && !attempts.data && attempts.isError;
-  const postingLink = job.url;
+  const postingLink = job.apply_url || job.url;
 
   if (!button && !unchecked && !postingLink) return null;
 

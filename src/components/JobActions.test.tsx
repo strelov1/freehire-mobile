@@ -1,3 +1,4 @@
+import * as WebBrowser from 'expo-web-browser';
 import React from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 
@@ -34,10 +35,10 @@ jest.mock('@/lib/useAutoApply', () => ({
 
 const job: Job = { public_slug: 'acme-engineer', title: 'T', company: 'Acme', auto_apply_available: true };
 
-function render() {
+function render(shown: Job = job) {
   let renderer!: ReactTestRenderer.ReactTestRenderer;
   act(() => {
-    renderer = ReactTestRenderer.create(<JobActions job={job} />);
+    renderer = ReactTestRenderer.create(<JobActions job={shown} />);
   });
   return renderer;
 }
@@ -96,6 +97,17 @@ it('drops the question when the offer goes away', () => {
   rerender(renderer);
 
   expect(text(renderer)).not.toContain('Apply automatically?');
+});
+
+// The public API sends `apply_url` and leaves `url` empty.
+it('links out to the posting by its apply_url', () => {
+  const openBrowser = jest.mocked(WebBrowser.openBrowserAsync);
+  Object.assign(mockState, { isPro: false });
+  const renderer = render({ ...job, url: '', apply_url: 'https://example.com/apply' });
+
+  press(renderer, 'Show →');
+
+  expect(openBrowser).toHaveBeenCalledWith('https://example.com/apply');
 });
 
 it('opens the conversation of an attempt that needs the reader', () => {
