@@ -64,3 +64,31 @@ it('offers Send again once a draft is typed in an interrupted chat, and Stop onl
   expect(renderer.root.findByProps({ accessibilityLabel: 'Send message' }).props.disabled).toBe(false);
   act(() => renderer.unmount());
 });
+
+it('ignores the second half of a double tap on Send, but not a later Stop', async () => {
+  const now = jest.spyOn(Date, 'now').mockReturnValue(10_000);
+  const cancel = jest.fn(async () => {});
+  const conversation = new Conversation({
+    get: async () => ({ session: { id: 'chat', label: 'My chat', preset: 'chat' }, messages: [] }),
+    send: async () => new Promise<void>(() => {}),
+    cancel,
+  });
+  let renderer!: Renderer.ReactTestRenderer;
+  await act(async () => {
+    renderer = Renderer.create(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, bottom: 34, left: 0, right: 0 } }}><AssistantChat conversation={conversation} /></SafeAreaProvider>);
+  });
+  act(() => renderer.root.findByType(TextInput).props.onChangeText('Find remote jobs'));
+  act(() => renderer.root.findByProps({ accessibilityLabel: 'Send message' }).props.onPress());
+  const stop = () => renderer.root.findAllByProps({ accessibilityLabel: 'Stop generating' })[0]!.props.onPress();
+
+  now.mockReturnValue(10_135);
+  await act(async () => stop());
+  expect(cancel).not.toHaveBeenCalled();
+
+  now.mockReturnValue(11_000);
+  await act(async () => stop());
+  expect(cancel).toHaveBeenCalledTimes(1);
+
+  now.mockRestore();
+  act(() => renderer.unmount());
+});

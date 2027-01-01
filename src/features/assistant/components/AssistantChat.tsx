@@ -10,6 +10,8 @@ import { AssistantMessage } from './AssistantMessage';
 import { VoiceInput } from './VoiceInput';
 import { appendTranscript } from '../model/dictation';
 
+// Send turns into Stop in place, so a double tap's second half would stop the reply it asked for.
+const DOUBLE_TAP_MS = 500;
 // How often an open apply conversation asks whether its application moved.
 const SYNC_INTERVAL_MS = 15_000;
 
@@ -22,6 +24,7 @@ export function AssistantChat({ conversation }: { conversation: Conversation }) 
   const list = useRef<FlatList<ChatState['messages'][number]>>(null);
   const nearBottom = useRef(true);
   const input = useRef<TextInput>(null);
+  const sentAt = useRef(0);
   const [voiceActive, setVoiceActive] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [composerFocused, setComposerFocused] = useState(false);
@@ -58,7 +61,8 @@ export function AssistantChat({ conversation }: { conversation: Conversation }) 
     conversation.setDraft(appendTranscript(conversation.getSnapshot().draft, text));
     requestAnimationFrame(() => input.current?.focus());
   }, [conversation]);
-  function send() { if (voiceActive) return; nearBottom.current = true; void conversation.send(); }
+  function send() { if (voiceActive) return; nearBottom.current = true; sentAt.current = Date.now(); void conversation.send(); }
+  function stop() { if (Date.now() - sentAt.current >= DOUBLE_TAP_MS) void conversation.stop(); }
 
   // What an empty conversation says: nothing until it has loaded, and no general starters in
   // one that is about a single application.
@@ -130,7 +134,7 @@ export function AssistantChat({ conversation }: { conversation: Conversation }) 
             <VoiceInput disabled={!canSend} onTranscript={acceptTranscript} onActiveChange={setVoiceActive} onError={setVoiceError} />
             {running ? (
               <Pressable accessibilityRole="button" accessibilityLabel={stopRequested ? 'Stopping' : 'Stop generating'}
-                accessibilityState={{ disabled: stopRequested }} disabled={stopRequested} onPress={() => void conversation.stop()} hitSlop={4}
+                accessibilityState={{ disabled: stopRequested }} disabled={stopRequested} onPress={stop} hitSlop={4}
                 style={({ pressed }) => [styles.send, { backgroundColor: c.foreground, opacity: stopRequested ? 0.5 : pressed ? 0.9 : 1 }]}>
                 <AppSymbol name="stop.fill" size={14} tintColor={c.background} />
               </Pressable>
