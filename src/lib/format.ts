@@ -82,7 +82,7 @@ const PERIOD_SUFFIX: Record<string, string> = {
 
 /** Title-case an unknown snake_case code, so a future vocabulary addition never
  *  renders blank (e.g. "data_engineering" → "Data engineering"). */
-function humanize(value: string): string {
+export function humanize(value: string): string {
   const spaced = value.replace(/_/g, ' ');
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
@@ -119,6 +119,26 @@ export function timeAgo(ts: string | null | undefined): string {
   return 'now';
 }
 
+const LONG_UNITS: Record<string, [one: string, many: string]> = {
+  y: ['last year', 'years'],
+  mo: ['last month', 'months'],
+  w: ['last week', 'weeks'],
+  d: ['yesterday', 'days'],
+  h: ['1 hour ago', 'hours'],
+  m: ['1 minute ago', 'minutes'],
+};
+
+/** "3 days ago", the way the web's card says it. Hermes has no
+ *  `Intl.RelativeTimeFormat`, so the English forms are spelled here. */
+export function timeAgoLong(ts: string | null | undefined): string {
+  const short = timeAgo(ts);
+  const m = /^(\d+)([a-z]+)$/.exec(short);
+  if (!m) return short === 'now' ? 'just now' : '';
+  const [, count, unit] = m;
+  const [one, many] = LONG_UNITS[unit!]!;
+  return count === '1' ? one : `${count} ${many} ago`;
+}
+
 // --- Salary -----------------------------------------------------------------
 
 /** Group thousands with thin spaces, matching the web's salary line. */
@@ -126,12 +146,25 @@ function groupThousands(n: number): string {
   return n.toLocaleString('en-US').replace(/,/g, ' ');
 }
 
+/** 1 200 000 → "1.2M", 30 000 → "30K", below a thousand printed in full. */
+function compactAmount(n: number): string {
+  if (n >= 1e9) return `${(n / 1e9).toFixed(n % 1e9 ? 1 : 0)}B`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(n % 1e6 ? 1 : 0)}M`;
+  if (n >= 1e3) return `${Math.round(n / 1e3)}K`;
+  return String(n);
+}
+
 /**
  * Render the compensation line, or null when no salary is stated. Handles the
  * full range, a min-only floor ("from …"), and a max-only ceiling ("up to …").
  * The currency symbol and period suffix trail the amount, as in the design.
+ * `compact` is the feed card's notation; the detail screen keeps the exact
+ * bounds.
  */
-export function formatSalary(e: Enrichment | null | undefined): string | null {
+export function formatSalary(
+  e: Enrichment | null | undefined,
+  notation: 'compact' | 'standard' = 'standard',
+): string | null {
   if (!e) return null;
   const { salary_min, salary_max } = e;
   if (salary_min == null && salary_max == null) return null;
@@ -142,37 +175,42 @@ export function formatSalary(e: Enrichment | null | undefined): string | null {
   const period = e.salary_period ? PERIOD_SUFFIX[e.salary_period] ?? '' : '';
   const tail = `${symbol}${period}`;
 
+  const format = notation === 'compact' ? compactAmount : groupThousands;
   let amount: string;
   if (salary_min != null && salary_max != null) {
-    amount = `${groupThousands(salary_min)} – ${groupThousands(salary_max)}`;
+    amount = `${format(salary_min)} – ${format(salary_max)}`;
   } else if (salary_min != null) {
-    amount = `from ${groupThousands(salary_min)}`;
+    amount = `from ${format(salary_min)}`;
   } else {
-    amount = `up to ${groupThousands(salary_max as number)}`;
+    amount = `up to ${format(salary_max as number)}`;
   }
   return tail ? `${amount} ${tail}` : amount;
 }
 
 // --- Chips ------------------------------------------------------------------
 
+/** The arrangement label, from the top-level `work_mode` the server resolved. */
+export function workArrangement(workMode: string | null | undefined): string | null {
+  return workMode ? label(WORK_MODE_LABELS, workMode) : null;
+}
+
+export function regionLabel(regions: string[] | undefined): string | null {
+  return regions?.length ? regions.map((r) => label(REGION_LABELS, r)).join(', ') : null;
+}
+
 /**
- * The quiet outline chips under the title: work mode, region(s), employment
- * type, seniority — in that order of signal, matching the web card. Absent
- * facets are simply skipped, so a sparse job shows fewer chips rather than
- * empty placeholders.
+ * The card's facets — work arrangement, region, employment type, grade — only
+ * those stated, in that order, each once.
  */
 export function cardTags(job: Job): string[] {
   const e = job.enrichment;
-  const tags: string[] = [];
-
-  if (e?.work_mode) tags.push(label(WORK_MODE_LABELS, e.work_mode));
-  if (job.regions?.length) {
-    tags.push(job.regions.map((r) => label(REGION_LABELS, r)).join(', '));
-  }
-  if (e?.employment_type) tags.push(label(EMPLOYMENT_LABELS, e.employment_type));
-  if (e?.seniority) tags.push(label(SENIORITY_LABELS, e.seniority));
-
-  return tags;
+  const tags = [
+    workArrangement(job.work_mode),
+    regionLabel(job.regions),
+    e?.employment_type ? label(EMPLOYMENT_LABELS, e.employment_type) : null,
+    e?.seniority ? label(SENIORITY_LABELS, e.seniority) : null,
+  ].filter((t): t is string => !!t);
+  return [...new Set(tags)];
 }
 
 // --- Blurb ------------------------------------------------------------------
@@ -183,7 +221,7 @@ export function cardTags(job: Job): string[] {
  * HTML posting so non-tech jobs still show something. Strips tags and collapses
  * whitespace, then truncates on a word boundary.
  */
-export function blurb(job: Job, max = 160): string | null {
+export function blurb(job: Job, max = 220): string | null {
   const summary = job.enrichment?.summary?.trim();
   if (summary) return summary;
 

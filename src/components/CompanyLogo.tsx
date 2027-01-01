@@ -9,10 +9,12 @@ import { Radius } from '@/constants/freehire';
  *  logo.dev directly this resolves fine from a native app). Mirrors
  *  `hire/web/src/lib/logo.ts`. Returns null for an empty name, same as the
  *  monogram fallback's own "no name" case. */
-export function companyLogoUrl(name: string): string | null {
+export function companyLogoUrl(name: string, domain?: string): string | null {
   const trimmed = name.trim();
   if (!trimmed) return null;
-  return `https://logo.freehire.me/${encodeURIComponent(trimmed)}`;
+  const url = `https://logo.freehire.me/${encodeURIComponent(trimmed)}`;
+  // For the few brands the proxy cannot resolve, or resolves wrongly, by name.
+  return domain ? `${url}?domain=${encodeURIComponent(domain)}` : url;
 }
 
 /**
@@ -21,14 +23,22 @@ export function companyLogoUrl(name: string): string | null {
  * per company) when there's no name or the image fails to load. This is the
  * same fallback chain as the web card (hire/web CompanyLogo).
  */
-export function CompanyLogo({ name, size = 28 }: { name: string; size?: number }) {
+export function CompanyLogo({
+  name,
+  size = 28,
+  domain,
+}: {
+  name: string;
+  size?: number;
+  domain?: string;
+}) {
   // Tracks the name a load failed FOR, not a bare boolean — the feed recycles
   // this component across rows (FlashList), so a plain `useState(false)` would
   // keep showing another company's monogram after scrolling onto a new one.
   const [failedName, setFailedName] = useState<string | null>(null);
   const trimmed = name.trim();
   const initial = (trimmed[0] ?? '?').toUpperCase();
-  const uri = companyLogoUrl(name);
+  const uri = companyLogoUrl(name, domain);
 
   if (uri && failedName !== name) {
     return (
