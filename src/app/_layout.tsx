@@ -107,6 +107,7 @@ export default function RootLayout() {
                   <Stack.Screen name="assistant/[id]" options={{ headerShown: false }} />
                   {/* Account screens */}
                   <Stack.Screen name="account/plan" options={{ headerShown: false }} />
+                  <Stack.Screen name="account/auto-apply" options={{ headerShown: false }} />
                   <Stack.Screen name="account/profile" options={{ headerShown: false }} />
                   <Stack.Screen name="account/security" options={{ headerShown: false }} />
                   <Stack.Screen name="account/delete" options={{ headerShown: false }} />

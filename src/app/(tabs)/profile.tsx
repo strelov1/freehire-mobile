@@ -20,6 +20,7 @@ import { formatDate } from '@/lib/format';
 import { planHeadline, planView } from '@/features/billing/model/planView';
 import { PRIVACY_POLICY_URL, TERMS_OF_SERVICE_URL } from '@/features/billing/storeLinks';
 import { useTabBarClearance } from '@/lib/tabBarVisibility';
+import { useIsPro } from '@/lib/useAutoApply';
 import { usePlan } from '@/lib/usePlan';
 import { useProfile } from '@/lib/useProfile';
 
@@ -36,6 +37,7 @@ export default function ProfileScreen() {
   const c = getColors(useColorScheme());
   const { user, state, signOut, logoutAll, recordReturnIntent, retryBootstrap } = useAuth();
   const { data: plan, isError: planError } = usePlan();
+  const isPro = useIsPro();
   const { data: profile, isPending: profilePending } = useProfile();
   const [busy, setBusy] = useState<'signOut' | 'logoutAll' | null>(null);
 
@@ -223,6 +225,27 @@ export default function ProfileScreen() {
             </Pressable>
           </View>
         </View>
+
+        {isPro ? (
+          <View style={styles.profileSection}>
+            <Text style={[styles.sectionTitle, { color: c.foreground }]}>Applications</Text>
+            <View style={[styles.cardList, { borderColor: c.border, backgroundColor: c.card }]}>
+              <Pressable
+                onPress={() => router.push('/account/auto-apply')}
+                style={({ pressed }) => [styles.settingRow, pressed && { backgroundColor: c.accent }]}
+                accessibilityRole="button"
+                accessibilityLabel="Auto-apply">
+                <View style={styles.settingInfo}>
+                  <Text style={[styles.settingTitle, { color: c.foreground }]}>Auto-apply</Text>
+                  <Text style={[styles.settingDetail, { color: c.mutedForeground }]}>
+                    Applications freehire sends for you
+                  </Text>
+                </View>
+                <AppSymbol name="chevron.right" size={16} tintColor={c.brandStrong} />
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
 
         <PushSettings />
 
