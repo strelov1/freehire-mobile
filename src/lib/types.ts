@@ -50,6 +50,12 @@ export type Job = {
   description?: string | null; // raw HTML
   url?: string;
   source?: string;
+  source_type?: string; // "ats" | "aggregator" | "company" | "social"
+  collections?: string[]; // editorial and register-backed company tags
+  direct_apply?: boolean; // published by the employer on freehire
+  application_deadline?: string | null; // YYYY-MM-DD
+  equity?: string | null;
+  apply_questions?: number | null;
   reality?: Reality | null; // trust signal — served by the search feed too, not just the detail read
   work_mode?: string | null; // top-level on the detail read (mirrors enrichment)
   regions?: string[];

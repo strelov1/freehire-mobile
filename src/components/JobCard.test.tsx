@@ -1,5 +1,4 @@
 import React from 'react';
-import { Text } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 
 import { renderedText } from '@/__tests__/renderedText';
@@ -44,34 +43,7 @@ function render(item: Job = job) {
   return renderer;
 }
 
-/** The strips the teaser has taken over: marked as one accessible element with
- *  an invitation for its label, which is what stops a screen reader reading out
- *  a fabricated percentage as the viewer's own. */
-function teasedStrips(renderer: ReactTestRenderer.ReactTestRenderer) {
-  return renderer.root.findAll(
-    (n) =>
-      n.props?.accessible === true &&
-      typeof n.props?.accessibilityLabel === 'string' &&
-      n.props.accessibilityLabel.startsWith('Sign in to see'),
-  );
-}
-
-function hasHiddenSubtree(renderer: ReactTestRenderer.ReactTestRenderer): boolean {
-  return teasedStrips(renderer).length > 0;
-}
-
-/** Every string rendered INSIDE a hidden subtree, so a test can state what the
- *  blur covers and what it deliberately leaves out. */
-function hiddenText(renderer: ReactTestRenderer.ReactTestRenderer): string {
-  return teasedStrips(renderer)
-    .flatMap((node) => node.findAllByType(Text))
-    .map((node) =>
-      React.Children.toArray(node.props.children)
-        .filter((child): child is string | number => typeof child !== 'object')
-        .join(''),
-    )
-    .join(' ');
-}
+const text = (renderer: ReactTestRenderer.ReactTestRenderer) => renderedText(renderer).join(' ');
 
 describe('JobCard profile match', () => {
   beforeEach(() => {
@@ -79,54 +51,77 @@ describe('JobCard profile match', () => {
     mockProfile.data = null;
   });
 
-  it('shows a signed-out viewer the blurred teaser', () => {
-    const renderer = render();
-    const text = renderedText(renderer).join(' ');
+  it('shows a signed-out viewer neutral chips and no match', () => {
+    // No blurred teaser on a card: the web dropped it from its feed.
+    const drawn = text(render());
 
-    expect(text).toMatch(/\d+% · \d+\/5 skills/);
-    expect(hasHiddenSubtree(renderer)).toBe(true);
+    expect(drawn).not.toMatch(/\d+% ·/);
+    expect(drawn).toContain('TypeScript');
   });
 
-  it('shows a signed-in viewer with no profile skills the same teaser', () => {
+  it('shows a signed-in viewer with no profile skills no match either', () => {
     mockAuth.user = { id: 7 };
     mockProfile.data = { skills: [] };
 
-    expect(renderedText(render()).join(' ')).toMatch(/\d+% · \d+\/5 skills/);
+    expect(text(render())).not.toMatch(/\d+% ·/);
   });
 
-  it('shows a viewer with profile skills their real coverage, unblurred', () => {
+  it('shows a viewer with profile skills their real coverage', () => {
     mockAuth.user = { id: 7 };
     mockProfile.data = { skills: ['react', 'typescript'] };
 
-    const renderer = render();
+    expect(text(render())).toContain('40% · 2/5 skills');
+  });
+});
 
-    // Two of five held, computed on the device — not a teaser figure.
-    expect(renderedText(renderer).join(' ')).toContain('40% · 2/5 skills');
-    expect(hasHiddenSubtree(renderer)).toBe(false);
+describe('JobCard layout', () => {
+  beforeEach(() => {
+    mockAuth.user = null;
+    mockProfile.data = null;
   });
 
-  it('keeps the salary legible under the teaser', () => {
-    // The teaser is an invitation, not a paywall over the job: the blur covers
-    // the chips and the coverage strip, and the pay is outside it.
-    const renderer = render();
-
-    expect(renderedText(renderer).join(' ')).toContain('120');
-    expect(hiddenText(renderer)).not.toContain('120');
+  it('puts the pay on the facts line, in compact notation', () => {
+    expect(text(render())).toContain('120K – 160K $');
   });
 
-  it('leaves a job with one skill as a plain card', () => {
-    const renderer = render({ ...job, skills: ['react'] } as Job);
+  it('names the country beside its flag and only the city after it', () => {
+    const renderer = render({
+      ...job,
+      work_mode: 'hybrid',
+      regions: ['eu'],
+      countries: ['fr'],
+      location: 'Paris, France',
+    } as Job);
+    const drawn = renderedText(renderer);
 
-    expect(renderedText(renderer).join(' ')).not.toMatch(/\d+% ·/);
-    expect(hasHiddenSubtree(renderer)).toBe(false);
+    expect(drawn).toEqual(expect.arrayContaining(['Hybrid', '🇫🇷', 'France', 'Paris']));
+    expect(drawn.join(' ')).not.toContain('Europe');
   });
 
-  it('derives the same teaser figures on every render of one job', () => {
-    const first = renderedText(render()).find((t) => t.includes('skills'));
-    const second = renderedText(render()).find((t) => t.includes('skills'));
+  it('says where the posting was read from', () => {
+    const drawn = renderedText(render({ ...job, source: 'whatjobs-uk', source_type: 'aggregator' } as Job));
 
-    // A score that re-rolled as the list remounted the card would be caught out
-    // by the user's own thumb.
-    expect(first).toBe(second);
+    expect(drawn).toEqual(expect.arrayContaining(['WhatJobs', 'Aggregator']));
+  });
+
+  it('drops the company rail on the employer’s own screen, keeping the actions', () => {
+    let renderer!: ReactTestRenderer.ReactTestRenderer;
+    act(() => {
+      renderer = ReactTestRenderer.create(<JobCard job={job} hideCompany />);
+    });
+
+    expect(text(renderer)).not.toContain('Stripe');
+    expect(renderer.root.findAll((n) => n.props?.accessibilityLabel === 'Share job')).not.toHaveLength(0);
+  });
+
+  it('offers the corner actions to assistive technology on the card itself', () => {
+    const card = render().root.find((n) => typeof n.props?.onAccessibilityAction === 'function' && !!n.props.style);
+
+    expect(card.props.accessibilityActions.map((a: { name: string }) => a.name)).toEqual([
+      'activate',
+      'save',
+      'hide',
+      'share',
+    ]);
   });
 });

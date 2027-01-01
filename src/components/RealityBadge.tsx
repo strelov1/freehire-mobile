@@ -14,10 +14,14 @@ export function RealityBadge({
   reality,
   postedAt,
   detailed = false,
+  plain = false,
 }: {
   reality?: Reality | null;
   postedAt?: string | null;
   detailed?: boolean;
+  /** A neutral fact as plain text (a job card's facts line); a warning keeps
+   *  its pill. */
+  plain?: boolean;
 }) {
   const c = getColors(useColorScheme());
 
@@ -40,6 +44,10 @@ export function RealityBadge({
     ? { borderColor: withAlpha(c.warning, 0.4), backgroundColor: c.warningMuted }
     : { borderColor: c.border, backgroundColor: 'transparent' };
   const textColor = warn ? c.warningStrong : c.mutedForeground;
+
+  if (plain && !warn) {
+    return <Text style={[styles.chipText, { color: textColor }]}>{badge.label}</Text>;
+  }
 
   return (
     <View style={styles.row}>

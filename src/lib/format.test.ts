@@ -1,4 +1,4 @@
-import { profileLocationSummary } from './format';
+import { formatSalary, profileLocationSummary, timeAgoLong } from './format';
 import type { LocationPreferences } from './types';
 
 describe('profileLocationSummary', () => {
@@ -66,5 +66,31 @@ describe('profileLocationSummary', () => {
       'Based in: Berlin, DE',
       'Open to relocation: US',
     ]);
+  });
+});
+
+describe('timeAgoLong', () => {
+  const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
+
+  it.each([
+    [10, 'just now'],
+    [3600, '1 hour ago'],
+    [86400, 'yesterday'],
+    [3 * 86400, '3 days ago'],
+    [14 * 86400, '2 weeks ago'],
+  ])('%i seconds → %s', (seconds, expected) => {
+    expect(timeAgoLong(ago(seconds))).toBe(expected);
+  });
+
+  it('is empty without a timestamp', () => {
+    expect(timeAgoLong(null)).toBe('');
+  });
+});
+
+describe('compact salary', () => {
+  it('keeps the tenths that tell two small bounds apart', () => {
+    const pay = { salary_min: 2400, salary_max: 2500, salary_currency: 'USD', salary_period: 'month' };
+
+    expect(formatSalary(pay, 'compact')).toBe('2.4K – 2.5K $ / mo');
   });
 });

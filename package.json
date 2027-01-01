@@ -63,7 +63,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "jest",
-    "sync-tokens": "node ./scripts/sync-design-tokens.mjs"
+    "sync-tokens": "node ./scripts/sync-design-tokens.mjs",
+    "sync-labels": "node ./scripts/sync-labels.mjs"
   },
   "jest": {
     "preset": "jest-expo",

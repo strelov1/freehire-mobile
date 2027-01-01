@@ -226,7 +226,7 @@ export default function CompanyScreen() {
             </Text>
             <View style={styles.jobs}>
               {data.jobs.map((job) => (
-                <JobCard key={job.public_slug} job={job} />
+                <JobCard key={job.public_slug} job={job} hideCompany />
               ))}
             </View>
           </View>
