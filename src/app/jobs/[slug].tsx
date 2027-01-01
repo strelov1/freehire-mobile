@@ -57,6 +57,7 @@ export default function JobDetailScreen() {
   const { data: job, isLoading, isError, error, refetch } = useJob(slug);
 
   const salary = useMemo(() => formatSalary(job?.enrichment), [job?.enrichment]);
+  const postingLink = job?.apply_url || job?.url;
   const facets = useMemo(() => (job ? summaryFacets(job) : []), [job]);
   const skills = job?.skills?.length ? job.skills : job?.enrichment?.skills ?? [];
   // The match is resolved from the job's OWN skills — the served dictionary
@@ -230,10 +231,10 @@ export default function JobDetailScreen() {
 
       {/* Pinned primary CTA — anchored at the bottom so it's always reachable,
           and opens the original posting in an in-app browser. */}
-      {job.url ? (
+      {postingLink ? (
         <View style={[styles.footer, { borderTopColor: c.border, backgroundColor: c.background }]}>
           <Pressable
-            onPress={() => WebBrowser.openBrowserAsync(job.url as string)}
+            onPress={() => WebBrowser.openBrowserAsync(postingLink)}
             style={({ pressed }) => [
               styles.cta,
               { backgroundColor: c.brand },
