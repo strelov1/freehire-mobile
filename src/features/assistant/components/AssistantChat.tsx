@@ -10,12 +10,15 @@ import { AssistantMessage } from './AssistantMessage';
 import { VoiceInput } from './VoiceInput';
 import { appendTranscript } from '../model/dictation';
 
+// How often an open apply conversation asks whether its application moved.
+const SYNC_INTERVAL_MS = 15_000;
+
 const STARTERS = ['Find jobs that match my skills', 'Help me describe my experience', 'Help me prepare for an interview'];
 
 export function AssistantChat({ conversation }: { conversation: Conversation }) {
   const c = getColors(useColorScheme());
   const snapshot = useSyncExternalStore(conversation.subscribe, conversation.getSnapshot);
-  const { chat, phase, draft, error, label, unavailable, stopRequested } = snapshot;
+  const { chat, phase, draft, error, label, unavailable, stopRequested, followsApplication } = snapshot;
   const list = useRef<FlatList<ChatState['messages'][number]>>(null);
   const nearBottom = useRef(true);
   const input = useRef<TextInput>(null);
@@ -40,6 +43,16 @@ export function AssistantChat({ conversation }: { conversation: Conversation }) 
     });
     return () => { subscription.remove(); conversation.detach(); };
   }, [conversation]);
+
+  useEffect(() => {
+    if (!followsApplication) return;
+    const check = () => {
+      if (AppState.currentState !== 'background') void conversation.sync();
+    };
+    check();
+    const timer = setInterval(check, SYNC_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [conversation, followsApplication]);
 
   const acceptTranscript = useCallback((text: string) => {
     conversation.setDraft(appendTranscript(conversation.getSnapshot().draft, text));

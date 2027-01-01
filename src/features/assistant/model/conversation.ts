@@ -7,6 +7,7 @@ export interface ConversationApi {
   get: (signal: AbortSignal) => Promise<{ session: SessionSummary; messages: StoredMessage[] }>;
   send: (text: string, onEvent: (event: TurnEvent) => void, signal: AbortSignal) => Promise<void>;
   cancel: (signal: AbortSignal) => Promise<void>;
+  sync?: (onEvent: (event: TurnEvent) => void, signal: AbortSignal) => Promise<void>;
 }
 interface Snapshot {
   chat: ChatState;
@@ -16,6 +17,8 @@ interface Snapshot {
   error: string | null;
   unavailable: boolean;
   stopRequested: boolean;
+  /** An apply conversation, which follows its application between messages. */
+  followsApplication: boolean;
 }
 export function assistantError(error: unknown): string {
   if (error instanceof ApiError) {
@@ -30,12 +33,15 @@ export function assistantError(error: unknown): string {
 
 /** Owns one account's conversation. Detaching a reader never cancels server work. */
 export class Conversation {
-  private snapshot: Snapshot = { chat: initChat(), draft: '', label: 'Assistant', phase: 'loading', error: null, unavailable: false, stopRequested: false };
+  private snapshot: Snapshot = { chat: initChat(), draft: '', label: 'Assistant', phase: 'loading', error: null, unavailable: false, stopRequested: false, followsApplication: false };
   private listeners = new Set<() => void>();
   private operation?: AbortController;
   private generation = 0;
   private stopController?: AbortController;
   private interrupted = false;
+  private syncController?: AbortController;
+  // The server refused a check; every later one would be refused the same way.
+  private syncRefused = false;
   constructor(private api: ConversationApi, private recovery?: { initial: boolean; changed: (value: boolean) => void }) {
     this.interrupted = recovery?.initial ?? false;
   }
@@ -54,6 +60,7 @@ export class Conversation {
     if (this.snapshot.phase === 'sending') this.setInterrupted(true);
     this.generation++;
     this.operation?.abort();
+    this.syncController?.abort();
     this.stopController?.abort();
     this.update({ chat: reduceTurnEvent(this.snapshot.chat, { type: 'result' }), phase: this.interrupted ? 'recovering' : this.snapshot.phase });
   };
@@ -75,6 +82,7 @@ export class Conversation {
         chat: eventsFromTranscript(transcript.messages ?? []).reduce(reduceTurnEvent, initChat()),
         label: transcript.session.label || 'Assistant',
         phase: this.interrupted ? 'recovering' : 'ready', unavailable: false,
+        followsApplication: transcript.session.preset === 'apply',
       });
     } catch (error) {
       if (generation !== this.generation) return;
@@ -112,6 +120,40 @@ export class Conversation {
         draft: !accepted && !interrupted ? text : '',
         chat: reduceTurnEvent(this.snapshot.chat, { type: 'result' }),
       });
+    } finally {
+      controller.abort();
+    }
+  };
+  /**
+   * Asks whether the application moved. It becomes a turn only once the server
+   * starts telling, so a check with nothing new changes nothing on screen.
+   */
+  sync = async () => {
+    const pending = this.syncController && !this.syncController.signal.aborted;
+    if (!this.api.sync || this.syncRefused || pending || this.snapshot.phase !== 'ready') return;
+    const controller = new AbortController();
+    this.syncController = controller;
+    const generation = this.generation;
+    let began = false;
+    try {
+      await this.api.sync((event) => {
+        // A message sent or a reload since the check began supersedes it.
+        if (generation !== this.generation) return;
+        if (!began) {
+          began = true;
+          this.operation = controller;
+          this.update({ phase: 'sending', error: null, stopRequested: false });
+        }
+        this.update({ chat: reduceTurnEvent(this.snapshot.chat, event) });
+      }, controller.signal);
+      if (began && generation === this.generation) this.update({ phase: 'ready', stopRequested: false });
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 402 || error.status === 409)) this.syncRefused = true;
+      // A failed check is left for the next one. A broken telling is re-read.
+      if (began && generation === this.generation) {
+        this.update({ phase: 'ready', chat: reduceTurnEvent(this.snapshot.chat, { type: 'result' }) });
+        await this.load();
+      }
     } finally {
       controller.abort();
     }

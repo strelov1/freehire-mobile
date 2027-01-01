@@ -1,5 +1,6 @@
 import { Conversation, type ConversationApi } from './conversation';
 import { StreamInterrupted } from './stream';
+import { ApiError } from '@/lib/transport';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -140,4 +141,69 @@ it('keeps a confirmed finished turn ready when its cancellation acknowledgement 
   finish.resolve(); await sending;
   cancelled.resolve(); await stopping;
   expect(chat.getSnapshot()).toMatchObject({ phase: 'ready', stopRequested: false });
+});
+
+describe('following an application', () => {
+  const applying = async () => ({ session: { id: 'chat', preset: 'apply', label: '' }, messages: [] });
+
+  it('knows an apply conversation from any other', async () => {
+    const chat = setup({ get: applying });
+    await chat.load();
+    expect(chat.getSnapshot().followsApplication).toBe(true);
+  });
+
+  it('changes nothing when there is nothing to tell', async () => {
+    const chat = setup({ get: applying, sync: async () => {} });
+    await chat.load();
+    const before = chat.getSnapshot();
+    await chat.sync();
+    expect(chat.getSnapshot()).toBe(before);
+  });
+
+  it('shows what the assistant tells as a turn of its own', async () => {
+    const phases: string[] = [];
+    const chat = setup({
+      get: applying,
+      sync: async (onEvent) => {
+        onEvent({ type: 'assistant_text', text: 'Submitted.' });
+        onEvent({ type: 'result' });
+      },
+    });
+    await chat.load();
+    chat.subscribe(() => phases.push(chat.getSnapshot().phase));
+    await chat.sync();
+    expect(phases).toContain('sending');
+    expect(chat.getSnapshot().phase).toBe('ready');
+    expect(chat.getSnapshot().chat.messages.at(-1)?.text).toBe('Submitted.');
+  });
+
+  it('drops a check the reader has overtaken by sending a message', async () => {
+    const told = deferred<void>();
+    let tell!: () => void;
+    const chat = setup({
+      get: applying,
+      sync: async (onEvent) => {
+        tell = () => onEvent({ type: 'assistant_text', text: 'Stale note' });
+        await told.promise;
+      },
+    });
+    await chat.load();
+    const checking = chat.sync();
+    chat.setDraft('Hello');
+    await chat.send();
+    tell();
+    told.resolve();
+    await checking;
+    expect(chat.getSnapshot().chat.messages.map((m) => m.text)).toEqual(['Hello', 'Hi']);
+  });
+
+  it('stops asking once the server refuses', async () => {
+    const sync = jest.fn(async () => { throw new ApiError({ kind: 'http', endpoint: '/sync', status: 402 }); });
+    const chat = setup({ get: applying, sync });
+    await chat.load();
+    await chat.sync();
+    await chat.sync();
+    expect(sync).toHaveBeenCalledTimes(1);
+    expect(chat.getSnapshot().error).toBeNull();
+  });
 });

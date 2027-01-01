@@ -13,6 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppSymbol } from '@/components/AppSymbol';
+import { AutoApplyBar } from '@/components/AutoApplyBar';
 import { CompanyLogo } from '@/components/CompanyLogo';
 import { JobDescription } from '@/components/JobDescription';
 import { JobMatchBlock } from '@/components/JobMatchBlock';
@@ -21,6 +22,8 @@ import { SaveButton } from '@/components/SaveButton';
 import { getColors, Radius, Space } from '@/constants/freehire';
 import { formatDate, formatSalary, summaryFacets } from '@/lib/format';
 import { matchHasGroups } from '@/lib/jobMatch';
+import { autoApplyButton } from '@/lib/autoApply';
+import { useIsPro } from '@/lib/useAutoApply';
 import { useJob } from '@/lib/useJob';
 import { useJobMatch } from '@/lib/useJobMatch';
 
@@ -56,6 +59,9 @@ export default function JobDetailScreen() {
   const c = getColors(useColorScheme());
   const { data: job, isLoading, isError, error, refetch } = useJob(slug);
 
+  const isPro = useIsPro();
+  // Whether auto-apply is on offer here; the link out then steps aside for it.
+  const autoApplies = !!job && autoApplyButton({ job, isPro }) !== null;
   const salary = useMemo(() => formatSalary(job?.enrichment), [job?.enrichment]);
   const facets = useMemo(() => (job ? summaryFacets(job) : []), [job]);
   const skills = job?.skills?.length ? job.skills : job?.enrichment?.skills ?? [];
@@ -228,19 +234,27 @@ export default function JobDetailScreen() {
         <JobDescription html={job.description} />
       </ScrollView>
 
-      {/* Pinned primary CTA — anchored at the bottom so it's always reachable,
-          and opens the original posting in an in-app browser. */}
-      {job.url ? (
+      {/* Pinned actions — anchored at the bottom so they're always reachable.
+          Auto-apply leads where it is on offer; the posting itself opens in an
+          in-app browser. */}
+      {job.url || autoApplies ? (
         <View style={[styles.footer, { borderTopColor: c.border, backgroundColor: c.background }]}>
-          <Pressable
-            onPress={() => WebBrowser.openBrowserAsync(job.url as string)}
-            style={({ pressed }) => [
-              styles.cta,
-              { backgroundColor: c.brand },
-              pressed && { opacity: 0.85 },
-            ]}>
-            <Text style={[styles.ctaText, { color: c.brandForeground }]}>Show →</Text>
-          </Pressable>
+          <AutoApplyBar job={job} />
+          {job.url ? (
+            <Pressable
+              onPress={() => WebBrowser.openBrowserAsync(job.url as string)}
+              style={({ pressed }) => [
+                styles.cta,
+                autoApplies
+                  ? { borderWidth: 1, borderColor: c.border }
+                  : { backgroundColor: c.brand },
+                pressed && { opacity: 0.85 },
+              ]}>
+              <Text style={[styles.ctaText, { color: autoApplies ? c.foreground : c.brandForeground }]}>
+                {autoApplies ? 'Apply on company site' : 'Show →'}
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
     </SafeAreaView>
@@ -293,6 +307,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: Space.lg,
     paddingTop: Space.md,
     paddingBottom: Space.sm,
+    gap: Space.sm,
   },
   cta: {
     borderRadius: Radius.lg,
