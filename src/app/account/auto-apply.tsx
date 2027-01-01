@@ -11,16 +11,14 @@ import {
   useColorScheme,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useQueryClient } from '@tanstack/react-query';
 
 import { AppSymbol } from '@/components/AppSymbol';
 import { getColors, Radius, Space } from '@/constants/freehire';
 import { AUTO_APPLY_STATUS } from '@/lib/autoApply';
-import { setConfirmEach } from '@/lib/autoApplyApi';
-import { useAuth } from '@/lib/authStore';
 import { formatDate } from '@/lib/format';
-import { privateKeys } from '@/lib/queryKeys';
 import { useAutoApplyList, useConfirmEach, useIsPro, useOwnedAction } from '@/lib/useAutoApply';
+import { useAuth } from '@/lib/authStore';
+import { usePlan } from '@/lib/usePlan';
 
 /**
  * Every current automatic application and the submissions of the last 30 days,
@@ -31,22 +29,25 @@ export default function AutoApplyScreen() {
   const c = getColors(useColorScheme());
   const { user } = useAuth();
   const isPro = useIsPro();
-  const queryClient = useQueryClient();
+  const plan = usePlan();
   const list = useAutoApplyList();
   const confirmEach = useConfirmEach();
-  const { run, openChat, pending, error } = useOwnedAction();
+  const { openChat, saveConfirmEach, pending, error } = useOwnedAction();
 
   function refresh() {
     void list.refetch();
     void confirmEach.refetch();
   }
 
-  function toggle(next: boolean) {
-    if (!user) return;
-    void run(async (signal, epoch) => {
-      const saved = await setConfirmEach(next, epoch, signal);
-      if (!signal.aborted) queryClient.setQueryData(privateKeys.autoApplySettings(user.id), saved);
-    });
+  const planFailed = !!user && !plan.data && plan.isError;
+
+  // Not Pro only once the plan says so: while it loads, or fails to, nothing is known.
+  let gate: string | null = null;
+  if (!user) gate = 'Sign in to see your applications.';
+  else if (!isPro) {
+    if (plan.data) gate = 'Auto-apply is part of freehire Pro.';
+    else if (plan.isError) gate = 'We couldn’t check your plan. Tap to retry.';
+    else gate = 'Loading…';
   }
 
   return (
@@ -62,10 +63,10 @@ export default function AutoApplyScreen() {
         <Text style={[styles.title, { color: c.foreground }]}>Auto-apply</Text>
       </View>
 
-      {!isPro ? (
-        <Text style={[styles.notice, { color: c.mutedForeground }]}>
-          Auto-apply is part of freehire Pro.
-        </Text>
+      {gate ? (
+        <Pressable disabled={!planFailed} onPress={() => void plan.refetch()}>
+          <Text style={[styles.notice, { color: c.mutedForeground }]}>{gate}</Text>
+        </Pressable>
       ) : (
         <ScrollView
           contentContainerStyle={styles.content}
@@ -89,7 +90,7 @@ export default function AutoApplyScreen() {
               accessibilityLabel="Confirm every application"
               value={confirmEach.data ?? false}
               disabled={confirmEach.data === undefined || pending}
-              onValueChange={toggle}
+              onValueChange={(next) => void saveConfirmEach(next)}
               trackColor={{ true: c.brand }}
             />
           </View>

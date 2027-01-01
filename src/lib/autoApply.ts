@@ -66,45 +66,46 @@ export type AutoApplyButton = {
   label: string;
   /** Start an attempt, open its conversation, or nothing at all. */
   action: 'start' | 'open' | 'none';
+  /** Auto-apply is doing the applying, so the link out to the posting steps aside. */
+  leads: boolean;
 };
 
 /**
  * The job screen's auto-apply button, or null where there is none: a non-Pro
  * reader, a closed posting, or a form freehire cannot drive.
  *
- * `listed` is the attempt from the caller's list, which knows every stage;
- * the job's own `auto_apply_status` is the coarse fallback.
+ * `status` is the attempt from the reader's own list. The job's
+ * `auto_apply_status` is not consulted: it is cached with the public job, which
+ * outlives both a cancelled attempt and a change of account.
  */
 export function autoApplyButton({
   job,
-  listed,
+  status,
   isPro,
 }: {
   job: Job;
-  listed?: AutoApplyStatus;
+  status?: AutoApplyStatus;
   isPro: boolean;
 }): AutoApplyButton | null {
   if (!isPro || job.closed_at || !job.auto_apply_available) return null;
-  const status = listed ?? (job.auto_apply_status === 'queued' ? 'tailoring' : job.auto_apply_status);
 
   switch (status) {
     case undefined:
-    case null:
-      return { label: 'Auto-apply', action: 'start' };
+      return { label: 'Auto-apply', action: 'start', leads: true };
     case 'tailoring':
     case 'approved':
-      return { label: 'Auto-apply queued', action: 'open' };
+      return { label: 'Auto-apply queued', action: 'open', leads: true };
     case 'pending_review':
-      return { label: 'Review application', action: 'open' };
+      return { label: 'Review application', action: 'open', leads: true };
     case 'blocked':
     case 'failed':
     case 'tailor_failed':
-      return { label: 'Finish in chat', action: 'open' };
+      return { label: 'Finish in chat', action: 'open', leads: false };
     case 'declined':
-      return { label: 'Auto-apply declined', action: 'none' };
+      return { label: 'Auto-apply declined', action: 'none', leads: false };
     case 'submitted':
     case 'already_applied':
-      return { label: 'Already applied', action: 'none' };
+      return { label: 'Already applied', action: 'none', leads: false };
   }
 }
 

@@ -13,7 +13,7 @@ describe('autoApplyButton', () => {
   });
 
   it('starts an attempt where there is none', () => {
-    expect(autoApplyButton({ job, isPro: true })).toEqual({ label: 'Auto-apply', action: 'start' });
+    expect(autoApplyButton({ job, isPro: true })).toEqual({ label: 'Auto-apply', action: 'start', leads: true });
   });
 
   it.each([
@@ -26,17 +26,18 @@ describe('autoApplyButton', () => {
     ['declined', 'Auto-apply declined', 'none'],
     ['submitted', 'Already applied', 'none'],
     ['already_applied', 'Already applied', 'none'],
-  ] as const)('shows a %s attempt as "%s"', (listed, label, action) => {
-    expect(autoApplyButton({ job, listed, isPro: true })).toEqual({ label, action });
+  ] as const)('shows a %s attempt as "%s"', (status, label, action) => {
+    expect(autoApplyButton({ job, status, isPro: true })).toMatchObject({ label, action });
   });
 
-  it('falls back to the job’s own status, and prefers the list over it', () => {
-    const queued = { ...job, auto_apply_status: 'queued' as const };
-
-    expect(autoApplyButton({ job: queued, isPro: true })?.label).toBe('Auto-apply queued');
-    expect(autoApplyButton({ job: queued, listed: 'pending_review', isPro: true })?.label).toBe(
-      'Review application',
-    );
+  it.each([
+    ['tailoring', true],
+    ['pending_review', true],
+    ['blocked', false],
+    ['declined', false],
+    ['submitted', false],
+  ] as const)('after %s the link out steps aside: %s', (status, leads) => {
+    expect(autoApplyButton({ job, status, isPro: true })?.leads).toBe(leads);
   });
 });
 

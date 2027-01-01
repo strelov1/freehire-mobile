@@ -28,6 +28,13 @@ agent-browser --session fh screenshot /tmp/feed.png                    # always 
   then offers auto-apply; starting one, its list, its setting and its chat live in the proxy's
   memory, so nothing reaches an employer.
 - A worst-case card on top of the feed: `touch "$FLAGS/extremes"`.
+- Failures and slowness: `$FLAGS/knobs.json`, read on every request, no restart. Keys are
+  regexes over `METHOD /path`: `{"delay":{"POST .*/auto-apply$":3000},"fail":{"GET /api/v1/me/plan":500}}`.
+  `"plan":"free"` drops Pro; `"syncMs":8000` makes every check narrate, slowly enough to leave
+  or type in the middle of it. Delete the file afterwards.
+- The proxy's memory (attempts, transcript) resets with it. Restart the proxy alone with
+  `kill $(lsof -nP -tiTCP:8080 -sTCP:LISTEN)`, then start it again.
+- A real double tap is `agent-browser mouse move/down/up` twice, 100 ms apart.
 - The swipe panels put a second, covered "Save job"/"Hide this job" button in the
   tree: click the refs nested inside a card.
 

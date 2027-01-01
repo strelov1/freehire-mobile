@@ -18,7 +18,7 @@ const STARTERS = ['Find jobs that match my skills', 'Help me describe my experie
 export function AssistantChat({ conversation }: { conversation: Conversation }) {
   const c = getColors(useColorScheme());
   const snapshot = useSyncExternalStore(conversation.subscribe, conversation.getSnapshot);
-  const { chat, phase, draft, error, label, unavailable, stopRequested, followsApplication } = snapshot;
+  const { chat, phase, draft, error, label, unavailable, stopRequested, followsApplication, narrating } = snapshot;
   const list = useRef<FlatList<ChatState['messages'][number]>>(null);
   const nearBottom = useRef(true);
   const input = useRef<TextInput>(null);
@@ -60,6 +60,29 @@ export function AssistantChat({ conversation }: { conversation: Conversation }) 
   }, [conversation]);
   function send() { if (voiceActive) return; nearBottom.current = true; void conversation.send(); }
 
+  // What an empty conversation says: nothing until it has loaded, and no general starters in
+  // one that is about a single application.
+  function emptyChat() {
+    if (phase !== 'ready') return null;
+    if (followsApplication) {
+      return (
+        <Text style={[styles.body, { color: c.mutedForeground, padding: Space.lg }]}>
+          Your application’s progress shows here. Ask anything about it.
+        </Text>
+      );
+    }
+    return (
+      <View style={styles.empty}>
+        <AppSymbol name="text.bubble" size={36} tintColor={c.brandStrong} />
+        <Text style={[styles.emptyTitle, { color: c.foreground }]}>What’s your next career move?</Text>
+        <Text style={[styles.body, { color: c.mutedForeground }]}>Search for opportunities, explore your experience, or prepare for what comes next.</Text>
+        {STARTERS.map((text) => <Pressable key={text} accessibilityRole="button" onPress={() => conversation.setDraft(text)} style={[styles.starter, { borderColor: c.border, backgroundColor: c.card }]}>
+          <Text style={{ color: c.brandStrong }}>{text}</Text>
+        </Pressable>)}
+      </View>
+    );
+  }
+
   return (
     <SafeAreaView style={[styles.fill, { backgroundColor: c.background }]}>
       <View style={[styles.header, { borderBottomColor: c.border }]}>
@@ -91,15 +114,8 @@ export function AssistantChat({ conversation }: { conversation: Conversation }) 
             nearBottom.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 100;
           }} scrollEventThrottle={100}
           onContentSizeChange={() => { if (nearBottom.current) list.current?.scrollToEnd({ animated: false }); }}
-          ListEmptyComponent={phase === 'ready' ? <View style={styles.empty}>
-            <AppSymbol name="text.bubble" size={36} tintColor={c.brandStrong} />
-            <Text style={[styles.emptyTitle, { color: c.foreground }]}>What’s your next career move?</Text>
-            <Text style={[styles.body, { color: c.mutedForeground }]}>Search for opportunities, explore your experience, or prepare for what comes next.</Text>
-            {STARTERS.map((text) => <Pressable key={text} accessibilityRole="button" onPress={() => conversation.setDraft(text)} style={[styles.starter, { borderColor: c.border, backgroundColor: c.card }]}>
-              <Text style={{ color: c.brandStrong }}>{text}</Text>
-            </Pressable>)}
-          </View> : null}
-          ListFooterComponent={busy ? <Text style={{ padding: Space.md, color: c.mutedForeground }}>{activity}</Text> : null}
+          ListEmptyComponent={emptyChat()}
+          ListFooterComponent={busy || narrating ? <Text style={{ padding: Space.md, color: c.mutedForeground }}>{activity}</Text> : null}
         />
         <View style={[styles.composer, { borderTopColor: c.border }]}>
           <View style={[styles.composerFrame, {

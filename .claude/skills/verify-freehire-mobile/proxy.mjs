@@ -1,7 +1,7 @@
 // Read-only stand-in API for checking cards in Expo web: forwards GETs to prod,
 // answers the session and private reads itself, and never forwards a write.
 import { createServer } from 'node:http';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -10,18 +10,27 @@ const flags = join(tmpdir(), 'freehire-verify');
 const signedIn = () => existsSync(join(flags, 'signed-in'));
 const extremes = () => existsSync(join(flags, 'extremes'));
 const saved = new Set();
+// Failures and slowness on demand, re-read on every request (see SKILL.md).
+const knobs = () => {
+  try { return JSON.parse(readFileSync(join(flags, 'knobs.json'), 'utf8')); } catch { return {}; }
+};
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const matching = (rules, line) => Object.entries(rules ?? {}).filter(([pattern]) => new RegExp(pattern).test(line)).map(([, value]) => value);
 // Auto-apply and its conversation, kept in memory: nothing is ever applied to.
 const attempts = [];
 let confirmEach = false;
-let told = 0;
+let told = false;
+let telling = null;
+const transcript = [];
+const remember = (role, text) => transcript.push({ seq: transcript.length + 1, role, content: { text } });
 const readJson = async (req) => {
   let text = '';
   for await (const chunk of req) text += chunk;
   return text ? JSON.parse(text) : {};
 };
-const sse = (res, headers, events) => {
+const openStream = (res, headers) => {
   res.writeHead(200, { ...headers, 'content-type': 'text/event-stream' });
-  res.end(events.map(([name, data]) => `event: ${name}\ndata: ${JSON.stringify({ type: name, ...data })}\n\n`).join(''));
+  return (name, data) => res.write(`event: ${name}\ndata: ${JSON.stringify({ type: name, ...data })}\n\n`);
 };
 
 const synthetic = {
@@ -52,6 +61,11 @@ createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const path = url.pathname;
   console.log(req.method, path);
+  const knob = knobs();
+  const line = `${req.method} ${path}`;
+  for (const ms of matching(knob.delay, line)) await wait(ms);
+  const [failure] = matching(knob.fail, line);
+  if (failure) return send(failure, { error: 'Stand-in failure' });
 
   if (signedIn()) {
     const user = { id: 1, email: 'verify@example.com', role: 'user', beta_tester: false };
@@ -59,7 +73,7 @@ createServer(async (req, res) => {
     if (path === '/api/v1/me/profile') return send(200, { data: { specializations: [], skills: ['aws', 'python', 'sql', 'postgresql', 'go', 'java'], seniorities: [], excluded_skills: [], location_preferences: null } });
     // Answered here: a 401 from production would sign the stand-in user out.
     if (path.endsWith('/match')) return send(200, { data: { total: 0, exact_count: 0, adjacent_count: 0, coverage_percent: 0, matched: [], adjacent: [], missing: [] } });
-    if (path === '/api/v1/me/plan') return send(200, { data: { plan: 'pro', resets_at: '2099-01-01T00:00:00Z', pro_until: '2099-01-01T00:00:00Z', pro_source: 'granted' } });
+    if (path === '/api/v1/me/plan') return send(200, { data: { plan: knob.plan ?? 'pro', resets_at: '2099-01-01T00:00:00Z', pro_until: knob.plan ? null : '2099-01-01T00:00:00Z', pro_source: 'granted' } });
     if (path === '/api/v1/me/auto-apply') return send(200, { data: { attempts } });
     if (path === '/api/v1/me/auto-apply-settings') {
       if (req.method === 'PUT') confirmEach = !!(await readJson(req)).confirm_each;
@@ -67,20 +81,51 @@ createServer(async (req, res) => {
     }
     const apply = /^\/api\/v1\/jobs\/([^/]+)\/auto-apply$/.exec(path);
     if (apply && req.method === 'POST') {
-      attempts.unshift({ job_slug: apply[1], title: apply[1], company: 'Stand-in', status: 'pending_review', last_activity_at: new Date().toISOString() });
+      // A live attempt is answered again, not doubled, as the server does.
+      if (!attempts.some((a) => a.job_slug === apply[1])) {
+        attempts.unshift({ job_slug: apply[1], title: apply[1], company: 'Stand-in', status: 'pending_review', last_activity_at: new Date().toISOString() });
+      }
       return send(200, { data: { status: 'queued' } });
     }
     const sessions = '/api/v1/assistant/sessions';
     const session = { id: 'apply-1', preset: 'apply', label: 'Stand-in application' };
     if (path === sessions) return send(200, { data: req.method === 'POST' ? session : [session] });
-    if (path === `${sessions}/apply-1`) return send(200, { data: { session, messages: [] } });
+    if (path === `${sessions}/apply-1`) return send(200, { data: { session, messages: transcript } });
     if (path === `${sessions}/apply-1/sync`) {
-      if (told++) { res.writeHead(204, headers); return res.end(); }
-      return sse(res, headers, [['assistant_text', { text: 'Your application is ready. Shall I send it?' }], ['result', { stop_reason: 'end_turn' }]]);
+      // A second check while one is telling waits behind it, then finds nothing new.
+      if (telling) {
+        const emit = openStream(res, headers);
+        emit('queued', {});
+        await telling;
+        emit('result', { stop_reason: 'end_turn' });
+        return res.end();
+      }
+      // Tells once per run; `syncMs` tells on every check, with that long a pause halfway.
+      if (told && !knob.syncMs) { res.writeHead(204, headers); return res.end(); }
+      told = true;
+      const [first, rest] = ['Your application is ready. ', 'Shall I send it?'];
+      const emit = openStream(res, headers);
+      emit('assistant_text', { text: first });
+      telling = wait(knob.syncMs ?? 0);
+      await telling;
+      telling = null;
+      remember('system', ''); // the status note the server stores ahead of each telling
+      remember('assistant', first + rest);
+      emit('assistant_text', { text: rest });
+      emit('result', { stop_reason: 'end_turn' });
+      return res.end();
     }
+    if (path === `${sessions}/apply-1/cancel`) { res.writeHead(204, headers); return res.end(); }
     if (path === `${sessions}/apply-1/messages`) {
       const { text } = await readJson(req);
-      return sse(res, headers, [['user_prompt', { text }], ['assistant_text', { text: 'Stand-in reply: nothing was sent.' }], ['result', { stop_reason: 'end_turn' }]]);
+      const reply = 'Stand-in reply: nothing was sent.';
+      remember('user', text);
+      remember('assistant', reply);
+      const emit = openStream(res, headers);
+      emit('user_prompt', { text });
+      emit('assistant_text', { text: reply });
+      emit('result', { stop_reason: 'end_turn' });
+      return res.end();
     }
     if (path === '/api/v1/me/tracking/saved' || path.endsWith('/saved-slugs')) return send(200, { data: [...saved] });
     const save = /^\/api\/v1\/jobs\/([^/]+)\/save$/.exec(path);

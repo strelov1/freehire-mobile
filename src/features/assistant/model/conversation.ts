@@ -3,8 +3,12 @@ import { initChat, reduceTurnEvent, type ChatState } from './chat';
 import { StreamInterrupted } from './stream';
 import { eventsFromTranscript, type SessionSummary, type StoredMessage, type TurnEvent } from './wire';
 
+type Transcript = { session: SessionSummary; messages: StoredMessage[] };
+const storedChat = (transcript: Transcript) =>
+  eventsFromTranscript(transcript.messages ?? []).reduce(reduceTurnEvent, initChat());
+
 export interface ConversationApi {
-  get: (signal: AbortSignal) => Promise<{ session: SessionSummary; messages: StoredMessage[] }>;
+  get: (signal: AbortSignal) => Promise<Transcript>;
   send: (text: string, onEvent: (event: TurnEvent) => void, signal: AbortSignal) => Promise<void>;
   cancel: (signal: AbortSignal) => Promise<void>;
   sync?: (onEvent: (event: TurnEvent) => void, signal: AbortSignal) => Promise<void>;
@@ -19,6 +23,8 @@ interface Snapshot {
   stopRequested: boolean;
   /** An apply conversation, which follows its application between messages. */
   followsApplication: boolean;
+  /** The assistant is telling what happened. Not the reader's turn: they can still type and send. */
+  narrating: boolean;
 }
 export function assistantError(error: unknown): string {
   if (error instanceof ApiError) {
@@ -33,15 +39,18 @@ export function assistantError(error: unknown): string {
 
 /** Owns one account's conversation. Detaching a reader never cancels server work. */
 export class Conversation {
-  private snapshot: Snapshot = { chat: initChat(), draft: '', label: 'Assistant', phase: 'loading', error: null, unavailable: false, stopRequested: false, followsApplication: false };
+  private snapshot: Snapshot = { chat: initChat(), draft: '', label: 'Assistant', phase: 'loading', error: null, unavailable: false, stopRequested: false, followsApplication: false, narrating: false };
   private listeners = new Set<() => void>();
   private operation?: AbortController;
   private generation = 0;
   private stopController?: AbortController;
   private interrupted = false;
   private syncController?: AbortController;
-  // The server refused a check; every later one would be refused the same way.
+  // The plan refused a check; every later one would be refused the same way.
   private syncRefused = false;
+  // A narration may have been stored that this screen never showed. The server moves its
+  // cursor whether or not anyone read it, so only the transcript still holds it.
+  private missed = false;
   constructor(private api: ConversationApi, private recovery?: { initial: boolean; changed: (value: boolean) => void }) {
     this.interrupted = recovery?.initial ?? false;
   }
@@ -62,7 +71,7 @@ export class Conversation {
     this.operation?.abort();
     this.syncController?.abort();
     this.stopController?.abort();
-    this.update({ chat: reduceTurnEvent(this.snapshot.chat, { type: 'result' }), phase: this.interrupted ? 'recovering' : this.snapshot.phase });
+    this.update({ chat: reduceTurnEvent(this.snapshot.chat, { type: 'result' }), phase: this.interrupted ? 'recovering' : this.snapshot.phase, narrating: false });
   };
   load = async () => {
     if (this.snapshot.phase === 'sending') return;
@@ -70,7 +79,7 @@ export class Conversation {
     const controller = new AbortController();
     this.operation = controller;
     const generation = ++this.generation;
-    this.update({ phase: 'loading', error: null });
+    this.update({ phase: 'loading', error: null, narrating: false });
     try {
       const transcript = await this.api.get(controller.signal);
       if (generation !== this.generation) return;
@@ -79,7 +88,7 @@ export class Conversation {
         return;
       }
       this.update({
-        chat: eventsFromTranscript(transcript.messages ?? []).reduce(reduceTurnEvent, initChat()),
+        chat: storedChat(transcript),
         label: transcript.session.label || 'Assistant',
         phase: this.interrupted ? 'recovering' : 'ready', unavailable: false,
         followsApplication: transcript.session.preset === 'apply',
@@ -98,7 +107,11 @@ export class Conversation {
     const generation = ++this.generation;
     const wasInterrupted = this.interrupted;
     let accepted = false;
-    this.update({ phase: 'sending', error: null, draft: '', stopRequested: false });
+    // Close a narration this message talks over, so the reply does not run into it.
+    this.update({
+      phase: 'sending', error: null, draft: '', stopRequested: false, narrating: false,
+      chat: this.snapshot.narrating ? reduceTurnEvent(this.snapshot.chat, { type: 'result' }) : this.snapshot.chat,
+    });
     try {
       await this.api.send(text, (event) => {
         if (generation !== this.generation) return;
@@ -125,39 +138,52 @@ export class Conversation {
     }
   };
   /**
-   * Asks whether the application moved. It becomes a turn only once the server
-   * starts telling, so a check with nothing new changes nothing on screen.
+   * Asks whether the application moved, and shows what the assistant says about
+   * it. A check with nothing new changes nothing on screen.
    */
   sync = async () => {
     const pending = this.syncController && !this.syncController.signal.aborted;
-    if (!this.api.sync || this.syncRefused || pending || this.snapshot.phase !== 'ready') return;
+    // An interrupted message leaves the chat recovering for good; the application still moves.
+    if (!this.api.sync || this.syncRefused || pending || !this.settled()) return;
     const controller = new AbortController();
     this.syncController = controller;
     const generation = this.generation;
-    let began = false;
+    let told = false;
     try {
       await this.api.sync((event) => {
+        // A wait behind a turn this screen never saw, a failed telling, or an end with
+        // nothing told: what happened is in the transcript, if anywhere.
+        if (event.type === 'queued' || (event.type === 'result' && (event.is_error || !told))) this.missed = true;
+        else if (event.type !== 'result') told = true;
         // A message sent or a reload since the check began supersedes it.
-        if (generation !== this.generation) return;
-        if (!began) {
-          began = true;
-          this.operation = controller;
-          this.update({ phase: 'sending', error: null, stopRequested: false });
+        if (generation !== this.generation) {
+          this.missed = true;
+          return;
         }
-        this.update({ chat: reduceTurnEvent(this.snapshot.chat, event) });
+        this.update({ chat: reduceTurnEvent(this.snapshot.chat, event), narrating: event.type !== 'result' });
       }, controller.signal);
-      if (began && generation === this.generation) this.update({ phase: 'ready', stopRequested: false });
+      // The check has settled, so anything overtaken or cut off earlier is stored by now.
+      // Read it without `load`: nobody asked, so the composer stays as it is.
+      if (this.missed && generation === this.generation && this.settled()) {
+        const transcript = await this.api.get(controller.signal);
+        if (generation !== this.generation) return;
+        this.missed = false;
+        this.update({ chat: storedChat(transcript) });
+      }
     } catch (error) {
-      if (error instanceof ApiError && (error.status === 402 || error.status === 409)) this.syncRefused = true;
-      // A failed check is left for the next one. A broken telling is re-read.
-      if (began && generation === this.generation) {
-        this.update({ phase: 'ready', chat: reduceTurnEvent(this.snapshot.chat, { type: 'result' }) });
-        await this.load();
+      // Left for the next check: the reader did not ask for this one.
+      if (error instanceof ApiError && error.status === 402) this.syncRefused = true;
+      else this.missed = true;
+      if (this.snapshot.narrating && generation === this.generation) {
+        this.update({ chat: reduceTurnEvent(this.snapshot.chat, { type: 'result' }), narrating: false });
       }
     } finally {
       controller.abort();
     }
   };
+  private settled() {
+    return this.snapshot.phase === 'ready' || this.snapshot.phase === 'recovering';
+  }
   stop = async () => {
     // Keep reading until the terminal event; offline must not pretend the server stopped.
     if (this.stopController && !this.stopController.signal.aborted) return;
