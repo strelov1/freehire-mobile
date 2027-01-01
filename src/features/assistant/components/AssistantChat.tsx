@@ -12,12 +12,15 @@ import { appendTranscript } from '../model/dictation';
 
 // Send turns into Stop in place, so a double tap's second half would stop the reply it asked for.
 const DOUBLE_TAP_MS = 500;
+// How often an open apply conversation asks whether its application moved.
+const SYNC_INTERVAL_MS = 15_000;
+
 const STARTERS = ['Find jobs that match my skills', 'Help me describe my experience', 'Help me prepare for an interview'];
 
 export function AssistantChat({ conversation }: { conversation: Conversation }) {
   const c = getColors(useColorScheme());
   const snapshot = useSyncExternalStore(conversation.subscribe, conversation.getSnapshot);
-  const { chat, phase, draft, error, label, unavailable, stopRequested } = snapshot;
+  const { chat, phase, draft, error, label, unavailable, stopRequested, followsApplication, narrating } = snapshot;
   const list = useRef<FlatList<ChatState['messages'][number]>>(null);
   const nearBottom = useRef(true);
   const input = useRef<TextInput>(null);
@@ -44,12 +47,45 @@ export function AssistantChat({ conversation }: { conversation: Conversation }) 
     return () => { subscription.remove(); conversation.detach(); };
   }, [conversation]);
 
+  useEffect(() => {
+    if (!followsApplication) return;
+    const check = () => {
+      if (AppState.currentState !== 'background') void conversation.sync();
+    };
+    check();
+    const timer = setInterval(check, SYNC_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [conversation, followsApplication]);
+
   const acceptTranscript = useCallback((text: string) => {
     conversation.setDraft(appendTranscript(conversation.getSnapshot().draft, text));
     requestAnimationFrame(() => input.current?.focus());
   }, [conversation]);
   function send() { if (voiceActive) return; nearBottom.current = true; sentAt.current = Date.now(); void conversation.send(); }
   function stop() { if (Date.now() - sentAt.current >= DOUBLE_TAP_MS) void conversation.stop(); }
+
+  // What an empty conversation says: nothing until it has loaded, and no general starters in
+  // one that is about a single application.
+  function emptyChat() {
+    if (phase !== 'ready') return null;
+    if (followsApplication) {
+      return (
+        <Text style={[styles.body, { color: c.mutedForeground, padding: Space.lg }]}>
+          Your application’s progress shows here. Ask anything about it.
+        </Text>
+      );
+    }
+    return (
+      <View style={styles.empty}>
+        <AppSymbol name="text.bubble" size={36} tintColor={c.brandStrong} />
+        <Text style={[styles.emptyTitle, { color: c.foreground }]}>What’s your next career move?</Text>
+        <Text style={[styles.body, { color: c.mutedForeground }]}>Search for opportunities, explore your experience, or prepare for what comes next.</Text>
+        {STARTERS.map((text) => <Pressable key={text} accessibilityRole="button" onPress={() => conversation.setDraft(text)} style={[styles.starter, { borderColor: c.border, backgroundColor: c.card }]}>
+          <Text style={{ color: c.brandStrong }}>{text}</Text>
+        </Pressable>)}
+      </View>
+    );
+  }
 
   return (
     <SafeAreaView style={[styles.fill, { backgroundColor: c.background }]}>
@@ -82,15 +118,8 @@ export function AssistantChat({ conversation }: { conversation: Conversation }) 
             nearBottom.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 100;
           }} scrollEventThrottle={100}
           onContentSizeChange={() => { if (nearBottom.current) list.current?.scrollToEnd({ animated: false }); }}
-          ListEmptyComponent={phase === 'ready' ? <View style={styles.empty}>
-            <AppSymbol name="text.bubble" size={36} tintColor={c.brandStrong} />
-            <Text style={[styles.emptyTitle, { color: c.foreground }]}>What’s your next career move?</Text>
-            <Text style={[styles.body, { color: c.mutedForeground }]}>Search for opportunities, explore your experience, or prepare for what comes next.</Text>
-            {STARTERS.map((text) => <Pressable key={text} accessibilityRole="button" onPress={() => conversation.setDraft(text)} style={[styles.starter, { borderColor: c.border, backgroundColor: c.card }]}>
-              <Text style={{ color: c.brandStrong }}>{text}</Text>
-            </Pressable>)}
-          </View> : null}
-          ListFooterComponent={busy ? <Text style={{ padding: Space.md, color: c.mutedForeground }}>{activity}</Text> : null}
+          ListEmptyComponent={emptyChat()}
+          ListFooterComponent={busy || narrating ? <Text style={{ padding: Space.md, color: c.mutedForeground }}>{activity}</Text> : null}
         />
         <View style={[styles.composer, { borderTopColor: c.border }]}>
           <View style={[styles.composerFrame, {

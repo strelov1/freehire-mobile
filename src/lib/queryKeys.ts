@@ -29,6 +29,8 @@ export const privateKeys = {
    *  showing the previous user's Pro to the next one would be both wrong and a way to sell
    *  them a plan they already have. */
   plan: (userId: number) => ['private', userId, 'plan'] as const,
+  autoApply: (userId: number) => ['private', userId, 'auto-apply'] as const,
+  autoApplySettings: (userId: number) => ['private', userId, 'auto-apply-settings'] as const,
   /** The key a signed-out reader uses. Never populated — there is no plan without an
    *  account — and it exists so that state is not spelled as a user id nobody has. */
   signedOutPlan: ['private', 'none', 'plan'] as const,

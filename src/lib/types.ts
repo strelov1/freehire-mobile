@@ -48,7 +48,10 @@ export type Job = {
   company_slug?: string;
   location?: string | null;
   description?: string | null; // raw HTML
+  /** Empty on the public API since the original link moved to the Data plan;
+   *  `apply_url` is the way out to the posting. */
   url?: string;
+  apply_url?: string;
   source?: string;
   source_type?: string; // "ats" | "aggregator" | "company" | "social"
   collections?: string[]; // editorial and register-backed company tags
@@ -56,6 +59,8 @@ export type Job = {
   application_deadline?: string | null; // YYYY-MM-DD
   equity?: string | null;
   apply_questions?: number | null;
+  /** Whether freehire can drive this posting's application form. */
+  auto_apply_available?: boolean;
   reality?: Reality | null; // trust signal — served by the search feed too, not just the detail read
   work_mode?: string | null; // top-level on the detail read (mirrors enrichment)
   regions?: string[];

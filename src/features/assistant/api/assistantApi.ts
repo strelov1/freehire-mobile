@@ -15,28 +15,42 @@ export function assistantApi(sessionEpoch: number) {
   return {
     list: (signal: AbortSignal) => data<SessionSummary[]>(BASE, signal),
     create: (signal: AbortSignal) => data<SessionSummary>(BASE, signal, 'POST', {}),
+    /** The conversation about one job's application; the server reuses it. */
+    applyChat: (slug: string, signal: AbortSignal) =>
+      data<SessionSummary>(`${BASE}?preset=apply&job=${encodeURIComponent(slug)}`, signal, 'POST', {}),
     delete: (id: string, signal: AbortSignal) => request<void>(`${BASE}/${encodeURIComponent(id)}`, {
       authMode: 'required', sessionEpoch, signal, method: 'DELETE', expectsBody: false,
     }),
     conversation: (id: string) => {
       const path = `${BASE}/${encodeURIComponent(id)}`;
+      async function turn(
+        route: string,
+        body: unknown,
+        onEvent: (event: TurnEvent) => void,
+        signal: AbortSignal,
+      ) {
+        const response = await request<Response>(`${path}/${route}`, {
+          authMode: 'required', sessionEpoch, signal, method: 'POST', body,
+          headers: { Accept: 'text/event-stream' }, responseType: 'stream', timeoutMs: 30_000,
+        });
+        // A sync with nothing new to say.
+        if (response.status === 204) return;
+        if (!response.body) throw new StreamInterrupted();
+        try { await readTurn(response.body, onEvent); }
+        catch (error) {
+          if (signal.aborted) throw error;
+          throw new StreamInterrupted();
+        }
+      }
       return {
         get: (signal: AbortSignal) => data<Transcript>(path, signal),
         cancel: (signal: AbortSignal) => request<void>(`${path}/cancel`, {
           authMode: 'required', sessionEpoch, signal, method: 'POST', expectsBody: false,
         }),
-        send: async (text: string, onEvent: (event: TurnEvent) => void, signal: AbortSignal) => {
-          const response = await request<Response>(`${path}/messages`, {
-            authMode: 'required', sessionEpoch, signal, method: 'POST', body: { text },
-            headers: { Accept: 'text/event-stream' }, responseType: 'stream', timeoutMs: 30_000,
-          });
-          if (!response.body) throw new StreamInterrupted();
-          try { await readTurn(response.body, onEvent); }
-          catch (error) {
-            if (signal.aborted) throw error;
-            throw new StreamInterrupted();
-          }
-        },
+        send: (text: string, onEvent: (event: TurnEvent) => void, signal: AbortSignal) =>
+          turn('messages', { text }, onEvent, signal),
+        /** Has the assistant tell what happened to the application since it last spoke. */
+        sync: (onEvent: (event: TurnEvent) => void, signal: AbortSignal) => turn('sync', {}, onEvent, signal),
       };
     },
   };

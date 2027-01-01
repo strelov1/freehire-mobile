@@ -1,4 +1,3 @@
-import * as WebBrowser from 'expo-web-browser';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo } from 'react';
 import {
@@ -14,6 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppSymbol } from '@/components/AppSymbol';
 import { CompanyLogo } from '@/components/CompanyLogo';
+import { JobActions } from '@/components/JobActions';
 import { JobDescription } from '@/components/JobDescription';
 import { JobMatchBlock } from '@/components/JobMatchBlock';
 import { RealityBadge } from '@/components/RealityBadge';
@@ -228,21 +228,7 @@ export default function JobDetailScreen() {
         <JobDescription html={job.description} />
       </ScrollView>
 
-      {/* Pinned primary CTA — anchored at the bottom so it's always reachable,
-          and opens the original posting in an in-app browser. */}
-      {job.url ? (
-        <View style={[styles.footer, { borderTopColor: c.border, backgroundColor: c.background }]}>
-          <Pressable
-            onPress={() => WebBrowser.openBrowserAsync(job.url as string)}
-            style={({ pressed }) => [
-              styles.cta,
-              { backgroundColor: c.brand },
-              pressed && { opacity: 0.85 },
-            ]}>
-            <Text style={[styles.ctaText, { color: c.brandForeground }]}>Show →</Text>
-          </Pressable>
-        </View>
-      ) : null}
+      <JobActions job={job} />
     </SafeAreaView>
   );
 }
@@ -287,21 +273,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     lineHeight: 30,
     letterSpacing: -0.4,
-  },
-  footer: {
-    borderTopWidth: 1,
-    paddingHorizontal: Space.lg,
-    paddingTop: Space.md,
-    paddingBottom: Space.sm,
-  },
-  cta: {
-    borderRadius: Radius.lg,
-    paddingVertical: 14,
-    alignItems: 'center',
-  },
-  ctaText: {
-    fontSize: 16,
-    fontWeight: '700',
   },
   banner: {
     borderWidth: 1,
