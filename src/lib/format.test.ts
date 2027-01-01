@@ -1,4 +1,4 @@
-import { profileLocationSummary, timeAgoLong } from './format';
+import { formatSalary, profileLocationSummary, timeAgoLong } from './format';
 import type { LocationPreferences } from './types';
 
 describe('profileLocationSummary', () => {
@@ -84,5 +84,13 @@ describe('timeAgoLong', () => {
 
   it('is empty without a timestamp', () => {
     expect(timeAgoLong(null)).toBe('');
+  });
+});
+
+describe('compact salary', () => {
+  it('keeps the tenths that tell two small bounds apart', () => {
+    const pay = { salary_min: 2400, salary_max: 2500, salary_currency: 'USD', salary_period: 'month' };
+
+    expect(formatSalary(pay, 'compact')).toBe('2.4K – 2.5K $ / mo');
   });
 });

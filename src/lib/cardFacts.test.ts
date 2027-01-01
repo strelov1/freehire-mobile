@@ -13,6 +13,10 @@ describe('cardLines', () => {
     expect(lines.metaFacts).toEqual(['Full-time', 'Senior']);
   });
 
+  it('falls back to the arrangement the enrichment states', () => {
+    expect(cardLines(job({ enrichment: { work_mode: 'remote' } })).geoTags).toEqual(['Remote']);
+  });
+
   it('drops the region a flag already names', () => {
     const lines = cardLines(job({ regions: ['uk'], countries: ['gb'] }));
 

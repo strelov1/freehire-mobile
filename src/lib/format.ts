@@ -146,14 +146,6 @@ function groupThousands(n: number): string {
   return n.toLocaleString('en-US').replace(/,/g, ' ');
 }
 
-/** 1 200 000 → "1.2M", 30 000 → "30K", below a thousand printed in full. */
-function compactAmount(n: number): string {
-  if (n >= 1e9) return `${(n / 1e9).toFixed(n % 1e9 ? 1 : 0)}B`;
-  if (n >= 1e6) return `${(n / 1e6).toFixed(n % 1e6 ? 1 : 0)}M`;
-  if (n >= 1e3) return `${Math.round(n / 1e3)}K`;
-  return String(n);
-}
-
 /**
  * Render the compensation line, or null when no salary is stated. Handles the
  * full range, a min-only floor ("from …"), and a max-only ceiling ("up to …").
@@ -175,7 +167,7 @@ export function formatSalary(
   const period = e.salary_period ? PERIOD_SUFFIX[e.salary_period] ?? '' : '';
   const tail = `${symbol}${period}`;
 
-  const format = notation === 'compact' ? compactAmount : groupThousands;
+  const format = notation === 'compact' ? formatCount : groupThousands;
   let amount: string;
   if (salary_min != null && salary_max != null) {
     amount = `${format(salary_min)} – ${format(salary_max)}`;
@@ -205,7 +197,7 @@ export function regionLabel(regions: string[] | undefined): string | null {
 export function cardTags(job: Job): string[] {
   const e = job.enrichment;
   const tags = [
-    workArrangement(job.work_mode),
+    workArrangement(job.work_mode ?? e?.work_mode),
     regionLabel(job.regions),
     e?.employment_type ? label(EMPLOYMENT_LABELS, e.employment_type) : null,
     e?.seniority ? label(SENIORITY_LABELS, e.seniority) : null,

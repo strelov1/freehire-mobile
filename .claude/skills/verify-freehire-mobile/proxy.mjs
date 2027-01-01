@@ -47,11 +47,16 @@ createServer(async (req, res) => {
     if (path === '/api/v1/me/tracking/saved' || path.endsWith('/saved-slugs')) return send(200, { data: [...saved] });
     const save = /^\/api\/v1\/jobs\/([^/]+)\/save$/.exec(path);
     if (save) { if (req.method === 'DELETE') saved.delete(save[1]); else saved.add(save[1]); return send(200, { data: {} }); }
-    if (path.startsWith('/api/v1/me/')) return send(200, { data: [] });
+    if (path.startsWith('/api/v1/me/')) return send(200, { data: [], meta: { offset: 0, limit: 20, total: 0, unread_count: 0 } });
   }
   if (req.method !== 'GET' || path.startsWith('/api/v1/me/') || path.includes('/auth/me')) return send(401, { error: 'unauthorized' });
 
-  const upstream = await fetch('https://freehire.me' + req.url, { headers: { accept: 'application/json' } });
+  let upstream;
+  try {
+    upstream = await fetch('https://freehire.me' + req.url, { headers: { accept: 'application/json' } });
+  } catch (error) {
+    return send(502, { error: String(error) });
+  }
   const body = await upstream.json().catch(() => null);
   if (extremes() && path === '/api/v1/jobs/search' && Array.isArray(body?.data) && !Number(url.searchParams.get('offset'))) body.data.unshift(synthetic);
   send(upstream.status, body);

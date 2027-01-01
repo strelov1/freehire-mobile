@@ -23,8 +23,9 @@ agent-browser --session fh screenshot /tmp/feed.png                    # always 
 
 - `CI=1` turns file watching off: restart Expo after every edit, or the old bundle is served.
 - Light/dark: `agent-browser --session fh set media light|dark`.
-- Signed in (fake user with a few skills): `mkdir -p "$TMPDIR/freehire-verify" && touch "$TMPDIR/freehire-verify/signed-in"`, then reload.
-- A worst-case card on top of the feed: `touch "$TMPDIR/freehire-verify/extremes"`.
+- Flags live where the proxy looks: `FLAGS="$(node -p 'require("os").tmpdir()')/freehire-verify"; mkdir -p "$FLAGS"`.
+- Signed in (fake user with a few skills): `touch "$FLAGS/signed-in"`, then reload.
+- A worst-case card on top of the feed: `touch "$FLAGS/extremes"`.
 - The swipe panels put a second, covered "Save job"/"Hide this job" button in the
   tree: click the refs nested inside a card.
 

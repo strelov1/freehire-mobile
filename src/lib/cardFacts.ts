@@ -156,7 +156,7 @@ export function cardLines(job: Job, { hideCompany = false } = {}): CardLines {
   const tags = cardTags(job);
   const hasCountries = !!job.countries?.length;
   const region = regionLabel(job.regions);
-  const geoTags = [workArrangement(job.work_mode), hasCountries ? null : region].filter(
+  const geoTags = [workArrangement(job.work_mode ?? job.enrichment?.work_mode), hasCountries ? null : region].filter(
     (t): t is string => !!t,
   );
   const views = job.view_count ?? 0;
