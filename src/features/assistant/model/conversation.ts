@@ -3,6 +3,10 @@ import { initChat, reduceTurnEvent, type ChatState } from './chat';
 import { StreamInterrupted } from './stream';
 import { eventsFromTranscript, type SessionSummary, type StoredMessage, type TurnEvent } from './wire';
 
+// A stream can go silent without ever ending, and one pending check holds back all the later
+// ones. Longer than a wait in the server's queue and the telling after it.
+const SYNC_DEADLINE_MS = 3 * 60_000;
+
 type Transcript = { session: SessionSummary; messages: StoredMessage[] };
 const storedChat = (transcript: Transcript) =>
   eventsFromTranscript(transcript.messages ?? []).reduce(reduceTurnEvent, initChat());
@@ -148,6 +152,7 @@ export class Conversation {
     const controller = new AbortController();
     this.syncController = controller;
     const generation = this.generation;
+    const deadline = setTimeout(() => controller.abort(), SYNC_DEADLINE_MS);
     let told = false;
     try {
       await this.api.sync((event) => {
@@ -178,6 +183,7 @@ export class Conversation {
         this.update({ chat: reduceTurnEvent(this.snapshot.chat, { type: 'result' }), narrating: false });
       }
     } finally {
+      clearTimeout(deadline);
       controller.abort();
     }
   };

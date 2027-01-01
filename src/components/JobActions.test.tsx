@@ -27,7 +27,7 @@ jest.mock('@/lib/useAutoApply', () => ({
   }),
   useOwnedAction: () => ({
     openChat: (slug: string) => mockOpen(slug),
-    start: (slug: string) => mockStart(slug),
+    start: (target: unknown) => mockStart(target),
     pending: false,
     error: null,
   }),
@@ -108,6 +108,18 @@ it('links out to the posting by its apply_url', () => {
   press(renderer, 'Show →');
 
   expect(openBrowser).toHaveBeenCalledWith('https://example.com/apply');
+});
+
+it('does not bring the question back once the offer has gone', () => {
+  const renderer = render({ ...job, url: '' });
+  press(renderer, 'Auto-apply');
+
+  mockState.isPro = false;
+  act(() => renderer.update(<JobActions job={{ ...job, url: '' }} />));
+  mockState.isPro = true;
+  act(() => renderer.update(<JobActions job={{ ...job, url: '' }} />));
+
+  expect(text(renderer)).not.toContain('Apply automatically?');
 });
 
 it('opens the conversation of an attempt that needs the reader', () => {

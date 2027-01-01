@@ -81,9 +81,11 @@ export default function AutoApplyScreen() {
                 answer. On: each one waits for your OK.
               </Text>
               {confirmEach.isError ? (
-                <Text style={[styles.detail, { color: c.destructive }]}>
-                  Couldn’t load this setting. Pull to retry.
-                </Text>
+                <Pressable accessibilityRole="button" onPress={() => void confirmEach.refetch()}>
+                  <Text style={[styles.detail, { color: c.destructive }]}>
+                    Couldn’t load this setting. Tap to retry.
+                  </Text>
+                </Pressable>
               ) : null}
             </View>
             <Switch

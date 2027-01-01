@@ -273,6 +273,25 @@ describe('following an application', () => {
     expect(sync).toHaveBeenCalledTimes(1);
   });
 
+  it('gives up on a check that goes silent, and asks again', async () => {
+    jest.useFakeTimers();
+    const sync = jest.fn(
+      async (_onEvent: unknown, signal: AbortSignal) =>
+        new Promise<void>((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('aborted')))),
+    );
+    const chat = setup({ get: applying, sync });
+    await chat.load();
+    const first = chat.sync();
+    await chat.sync();
+    expect(sync).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(3 * 60_000);
+    await first;
+    void chat.sync();
+    expect(sync).toHaveBeenCalledTimes(2);
+    chat.detach();
+    jest.useRealTimers();
+  });
+
   it('stops asking once the server refuses', async () => {
     const sync = jest.fn(async () => { throw new ApiError({ kind: 'http', endpoint: '/sync', status: 402 }); });
     const chat = setup({ get: applying, sync });

@@ -28,11 +28,11 @@ export function JobActions({ job }: { job: Job }) {
   const unchecked = !!offered && !attempts.data && attempts.isError;
   const postingLink = job.apply_url || job.url;
 
-  if (!button && !unchecked && !postingLink) return null;
-
   // The question goes with the offer: a session that expired or a changed account
   // must not leave it on screen.
   if (confirming && button?.action !== 'start') setConfirming(false);
+
+  if (!button && !unchecked && !postingLink) return null;
 
   const quiet = button?.action === 'none';
   const disabled = pending || quiet;
@@ -46,7 +46,7 @@ export function JobActions({ job }: { job: Job }) {
 
   function confirm() {
     setConfirming(false);
-    void start(job.public_slug);
+    void start(job);
   }
 
   return (

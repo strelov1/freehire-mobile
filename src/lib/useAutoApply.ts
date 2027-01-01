@@ -7,6 +7,7 @@ import { getConfirmEach, listAutoApply, setConfirmEach, startAutoApply } from '.
 import { useAuth } from './authStore';
 import { privateKeys } from './queryKeys';
 import { ApiError } from './transport';
+import type { Job } from './types';
 import { usePlan } from './usePlan';
 import { assistantApi } from '@/features/assistant/api/assistantApi';
 import { isProLive } from '@/features/billing/model/planView';
@@ -108,12 +109,12 @@ export function useOwnedAction() {
 
   /** Queues an attempt and shows it as queued at once, whatever the re-read says. */
   const start = useCallback(
-    (slug: string) =>
+    ({ public_slug: slug, title, company }: Job) =>
       run(async (signal, epoch) => {
         await startAutoApply(slug, epoch, signal);
         if (!user || signal.aborted) return;
         queryClient.setQueryData<AutoApplyItem[]>(privateKeys.autoApply(user.id), (items = []) => [
-          { job_slug: slug, title: '', company: '', status: 'tailoring', last_activity_at: new Date().toISOString() },
+          { job_slug: slug, title, company, status: 'tailoring', last_activity_at: new Date().toISOString() },
           ...items.filter((item) => item.job_slug !== slug),
         ]);
         // Queuing also puts the job on the tracking board.
